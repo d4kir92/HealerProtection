@@ -379,11 +379,14 @@ function fra:OnEvent(event, addonName, ...)
 					["name"] = "HealerProtection",
 					["icon"] = HealerProtection:GetAddonIcon(),
 					["dbtab"] = HPTABPC,
-					["vTT"] = {{string.format("|T%s:16:16:0:0|t HealerProtection", HealerProtection:GetAddonIcon()),"v" .. HealerProtection:GetVersion()}, {HealerProtection:Trans("LID_LEFTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_RIGHTCLICK"), HealerProtection:Trans("LID_HIDEMINIMAPBUTTON")}},
+					["vTT"] = {{string.format("|T%s:16:16:0:0|t HealerProtection", HealerProtection:GetAddonIcon()),"v" .. HealerProtection:GetVersion()}, {HealerProtection:Trans("LID_LEFTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_RIGHTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_SHIFTRIGHTCLICK"), HealerProtection:Trans("LID_HIDEMINIMAPBUTTON")}},
 					["funcL"] = function()
 						HealerProtection:ToggleSettings()
 					end,
 					["funcR"] = function()
+						HealerProtection:ToggleSettings()
+					end,
+					["funcSR"] = function()
 						HPTABPC["MMBTN"] = not HPTABPC["MMBTN"]
 						if HPTABPC["MMBTN"] then
 							HealerProtection:ShowMMBtn("HealerProtection")

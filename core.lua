@@ -526,6 +526,30 @@ function HealerProtection:GetManaThresholdSpell(percent)
 	return best
 end
 
+function HealerProtection:GetManaResetSpell(percent)
+	local list = HealerProtection.manaSpellList
+	if list == nil or #list == 0 or maxManaPeak <= 0 then return HealerProtection.manaSpellHigh end
+	local triggerID = HealerProtection:GetManaThresholdSpell(percent)
+	local triggerCost = 0
+	for _, entry in ipairs(list) do
+		if entry.id == triggerID then
+			triggerCost = entry.cost
+			break
+		end
+	end
+
+	local target = maxManaPeak * (percent + 20) / 100
+	local fallback = nil
+	for _, entry in ipairs(list) do
+		if entry.cost > triggerCost then
+			if entry.cost >= target then return entry.id end
+			fallback = entry.id
+		end
+	end
+
+	return fallback or HealerProtection.manaSpellHigh
+end
+
 function HealerProtection:AreLowSpellsOutOfMana()
 	local spells = HealerProtection.manaSpellsLow
 	if spells == nil or #spells == 0 then return nil end
@@ -541,10 +565,12 @@ function HealerProtection:IsSpellOutOfMana(spellID)
 	if spellID == nil then return nil end
 	local isUsable = C_Spell and C_Spell.IsSpellUsable or IsUsableSpell
 	if type(isUsable) ~= "function" then return nil end
-	local ok, _, noMana = pcall(isUsable, spellID)
-	if not ok or HealerProtection:IsSecret(noMana) then return nil end
+	local ok, usable, noMana = pcall(isUsable, spellID)
+	if not ok or HealerProtection:IsSecret(usable) or HealerProtection:IsSecret(noMana) then return nil end
+	if noMana == true then return true end
+	if usable == true then return false end
 
-	return noMana == true
+	return nil
 end
 
 function HealerProtection:PrintChat()
@@ -623,11 +649,11 @@ function HealerProtection:PrintChat()
 						local nearPerc = HealerProtection:DBGV("NEAROOMPercentage", 30)
 						local oomSpell = HealerProtection:GetManaThresholdSpell(oomPerc)
 						local nearSpell = HealerProtection:GetManaThresholdSpell(nearPerc) or HealerProtection.manaSpellHigh
-						if oom and HealerProtection:IsSpellOutOfMana(HealerProtection:GetManaThresholdSpell(oomPerc + 20) or HealerProtection.manaSpellHigh) == false then
+						if oom and HealerProtection:IsSpellOutOfMana(HealerProtection:GetManaResetSpell(oomPerc)) == false then
 							oom = false
 						end
 
-						if nearoom and HealerProtection:IsSpellOutOfMana(HealerProtection:GetManaThresholdSpell(nearPerc + 20) or HealerProtection.manaSpellHigh) == false then
+						if nearoom and HealerProtection:IsSpellOutOfMana(HealerProtection:GetManaResetSpell(nearPerc)) == false then
 							nearoom = false
 						end
 

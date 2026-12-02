@@ -17,6 +17,16 @@ local delayrange = GetTime()
 local outsideOfGroup = false
 local maxManaPeak = 0
 local lastAnnounce = {}
+local function ClearAggro()
+	aggro = false
+	if warning_aggro then
+		warning_aggro:Hide()
+	end
+end
+
+function HealerProtection:IsChatLocked()
+	return C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function" and C_ChatInfo.InChatMessagingLockdown() == true
+end
 function HealerProtection:ToggleDebug()
 	HPDEBUG = not HPDEBUG
 	HealerProtection:MSG("Debug: " .. (HPDEBUG and "ON" or "OFF"))
@@ -163,7 +173,7 @@ function HealerProtection:ToCurrentChat(formatStr, val1text, val1val, val2text, 
 				return
 			end
 
-			if C_ChatInfo and type(C_ChatInfo.InChatMessagingLockdown) == "function" and C_ChatInfo.InChatMessagingLockdown() then return end
+			if HealerProtection:IsChatLocked() then return end
 			if C_ChatInfo and C_ChatInfo.SendChatMessage then
 				C_ChatInfo.SendChatMessage(mes, _channel)
 			else
@@ -258,10 +268,18 @@ function HealerProtection:Setup()
 			local spells = CreateFrame("Frame")
 			spells:RegisterEvent("SPELLS_CHANGED")
 			spells:RegisterEvent("PLAYER_ENTERING_WORLD")
+			spells:RegisterEvent("PLAYER_REGEN_ENABLED")
+			spells:RegisterEvent("PLAYER_DEAD")
 			spells:SetScript(
 				"OnEvent",
-				function()
-					HealerProtection.manaSpellsDirty = true
+				function(sel, event)
+					if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+						HealerProtection.manaSpellsDirty = true
+					end
+
+					if event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_DEAD" then
+						ClearAggro()
+					end
 				end
 			)
 
@@ -279,36 +297,94 @@ function HealerProtection:Setup()
 	end
 end
 
+local function PublicCall(fn, ...)
+	if type(fn) ~= "function" then return nil end
+	local ok, value = pcall(fn, ...)
+	if not ok or HealerProtection:IsSecret(value) then return nil end
+
+	return value
+end
+
 local scannerTooltip = CreateFrame("GameTooltip", "ScannerTooltip", nil, "GameTooltipTemplate")
 scannerTooltip:SetOwner(WorldFrame, "ANCHOR_NONE")
-local drinkWord = TUTORIAL_TITLE12 or "Drink"
-local drinkRegex = "%f[%a]" .. drinkWord .. "%f[%A]"
+local drinkFoodWords = nil
+local function AddDrinkFoodWord(list, seen, word)
+	if type(word) ~= "string" or word == "" or HealerProtection:IsSecret(word) or seen[word] then return end
+	seen[word] = true
+	local pattern = nil
+	if word:match("^[%a]+$") then
+		pattern = "%f[%a]" .. word .. "%f[%A]"
+	end
+
+	list[#list + 1] = {
+		word = word,
+		pattern = pattern
+	}
+end
+
+local function GetDrinkFoodWords()
+	if drinkFoodWords ~= nil then return drinkFoodWords end
+	local list = {}
+	local seen = {}
+	local getName = C_Spell and C_Spell.GetSpellName or GetSpellInfo
+	AddDrinkFoodWord(list, seen, TUTORIAL_TITLE12 or "Drink")
+	AddDrinkFoodWord(list, seen, TUTORIAL_TITLE11 or "Food")
+	AddDrinkFoodWord(list, seen, PublicCall(getName, 430))
+	AddDrinkFoodWord(list, seen, PublicCall(getName, 433))
+	AddDrinkFoodWord(list, seen, PublicCall(getName, 167152))
+	drinkFoodWords = list
+
+	return drinkFoodWords
+end
+
+local function MatchesDrinkFood(text)
+	if type(text) ~= "string" or text == "" or HealerProtection:IsSecret(text) then return false end
+	for _, entry in ipairs(GetDrinkFoodWords()) do
+		if text == entry.word then return true end
+		if entry.pattern then
+			if text:find(entry.pattern) then return true end
+		elseif text:find(entry.word, 1, true) then
+			return true
+		end
+	end
+
+	return false
+end
+
 function HealerProtection:IsUnitDrinking(unit)
-	--HealerProtection:EasyFind("Trinken", true)
 	unit = unit or "player"
 	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
 		local ok, secret = pcall(C_Secrets.ShouldAurasBeSecret)
 		if not ok or secret then return false end
 	end
 
-	if C_TooltipInfo and C_TooltipInfo.GetUnitAura then
-		for i = 1, 32 do
+	if C_UnitAuras and type(C_UnitAuras.GetAuraDataByIndex) == "function" then
+		for i = 1, 40 do
+			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
+			if ok and aura == nil then break end
+			if ok and type(aura) == "table" and not HealerProtection:IsSecret(aura) and MatchesDrinkFood(aura.name) then return true end
+		end
+	elseif C_TooltipInfo and C_TooltipInfo.GetUnitAura then
+		for i = 1, 40 do
 			local ok, tooltipData = pcall(C_TooltipInfo.GetUnitAura, unit, i, "HELPFUL")
-			if not ok or not tooltipData or HealerProtection:IsSecret(tooltipData) then break end
-			for _, line in ipairs(tooltipData.lines or {}) do
-				if line == nil then break end
-				local text = line.leftText
-				if text and not HealerProtection:IsSecret(text) and text:find(drinkRegex) then return true end
+			if ok and tooltipData == nil then break end
+			if ok and type(tooltipData) == "table" and not HealerProtection:IsSecret(tooltipData) then
+				local lines = tooltipData.lines
+				if type(lines) == "table" and not HealerProtection:IsSecret(lines) then
+					local line = lines[1]
+					if type(line) == "table" and not HealerProtection:IsSecret(line) and MatchesDrinkFood(line.leftText) then return true end
+				end
 			end
 		end
 	else
-		for i = 1, 32 do
+		for i = 1, 40 do
 			scannerTooltip:ClearLines()
 			scannerTooltip:SetUnitAura(unit, i, "HELPFUL")
-			local line = _G["ScannerTooltipTextLeft" .. 1]
+			local line = _G["ScannerTooltipTextLeft1"]
 			if line == nil then break end
-			local text = line and line:GetText()
-			if text and text:find(drinkRegex) then return true end
+			local text = line:GetText()
+			if text == nil then break end
+			if MatchesDrinkFood(text) then return true end
 		end
 	end
 
@@ -334,14 +410,6 @@ local function IsMaxManaDrained(manamax)
 	return false
 end
 
-local function PublicCall(fn, ...)
-	if type(fn) ~= "function" then return nil end
-	local ok, value = pcall(fn, ...)
-	if not ok or HealerProtection:IsSecret(value) then return nil end
-
-	return value
-end
-
 function HealerProtection:IsSecretClient()
 	return HealerProtection:IsForever() or HealerProtection:GetWoWBuildNr() >= 120000
 end
@@ -363,7 +431,9 @@ end
 
 function HealerProtection:IsTankingEnemy(token)
 	if PublicCall(UnitExists, token) ~= true then return false end
+	if PublicCall(UnitIsDeadOrGhost, token) == true then return false end
 	if PublicCall(UnitCanAttack, "player", token) ~= true then return false end
+	if PublicCall(UnitAffectingCombat, token) == false then return false end
 	if PublicCall(UnitIsUnit, token .. "target", "player") == true then return true end
 	if type(UnitDetailedThreatSituation) == "function" then
 		local ok, tanking, status = pcall(UnitDetailedThreatSituation, "player", token)
@@ -418,8 +488,14 @@ function HealerProtection:IsTargetedByEnemy()
 end
 
 function HealerProtection:GetAggroStatus()
+	if not InCombatLockdown() and PublicCall(UnitAffectingCombat, "player") ~= true then return 0 end
 	local ok, status = pcall(UnitThreatSituation, "player")
-	if ok and type(status) == "number" and not HealerProtection:IsSecret(status) and status >= 2 then return status end
+	if ok and type(status) == "number" and not HealerProtection:IsSecret(status) then
+		if status >= 2 then return status end
+
+		return 0
+	end
+
 	if HealerProtection:IsTargetedByEnemy() then return 3 end
 
 	return 0
@@ -575,7 +651,13 @@ end
 
 function HealerProtection:PrintChat()
 	local _channel = HealerProtection:GetCurrentChannel()
-	if not HealerProtection:CanWriteToChat(_channel) then return end
+	if not HealerProtection:CanWriteToChat(_channel) then
+		ClearAggro()
+		isdrinkingeating = false
+
+		return
+	end
+
 	if HealerProtection:IsLoaded() then
 		local roleToken = HealerProtection:GetRole("player")
 		if HealerProtection:DBGV("showasnothealer", false) == false and (roleToken == "DAMAGER" or roleToken == "TANK") and not isNotHealerWarning then
@@ -584,9 +666,8 @@ function HealerProtection:PrintChat()
 		end
 
 		if (roleToken == "HEALER" or HealerProtection:DBGV("showasnothealer", false)) and not HealerProtection:DBGV("printnothing", false) then
-			if not UnitIsDead("player") then
+			if PublicCall(UnitIsDeadOrGhost, "player") ~= true then
 				isdead = false
-				-- Aggro Logic
 				if HealerProtection:DBGV("AGGRO", true) then
 					local status = HealerProtection:GetAggroStatus()
 					local hpperc = HealerProtection:GetPublicHealthPercent()
@@ -619,9 +700,7 @@ function HealerProtection:PrintChat()
 						end
 					end
 				else
-					if warning_aggro then
-						warning_aggro:Hide()
-					end
+					ClearAggro()
 				end
 
 				-- MANA Logic
@@ -746,39 +825,42 @@ function HealerProtection:PrintChat()
 					end
 				end
 
-				-- Drinking / Eating Logic
 				if HealerProtection:DBGV("DRINKINGEATING", true) then
 					local active = HealerProtection:IsUnitDrinking()
 					if active and not isdrinkingeating then
-						isdrinkingeating = true
-						local manaOk = true
-						if HealerProtection:IsSecretClient() then
-							if HealerProtection.manaSpellsDirty and not InCombatLockdown() then
-								HealerProtection:ScanManaSpells()
-							end
+						local wantChat = HealerProtection:DBGV("showdrinkingeatingchat", true)
+						local wantEmote = HealerProtection:DBGV("showdrinkingeatingemote", true) and not isChanneling
+						if not (wantChat and HealerProtection:IsChatLocked()) then
+							isdrinkingeating = true
+							if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("DRINKINGEATING") then
+								if wantChat then
+									HealerProtection:ToCurrentChat("%s", "LID_drinkingeating")
+								end
 
-							manaOk = HealerProtection:IsSpellOutOfMana(HealerProtection.manaSpellHigh) ~= false
-						end
-
-						if CanAnnounce("DRINKINGEATING") and manaOk then
-							if HealerProtection:DBGV("showdrinkingeatingchat", true) and HealerProtection:AllowedTo() then
-								HealerProtection:ToCurrentChat("%s", "LID_drinkingeating")
-							end
-
-							if HealerProtection:DBGV("showdrinkingeatingemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-								HealerProtection:Emote("drink")
+								if wantEmote then
+									HealerProtection:Emote("drink")
+								end
 							end
 						end
 					elseif not active and isdrinkingeating then
 						isdrinkingeating = false
 					end
+				else
+					isdrinkingeating = false
 				end
-			elseif not isdead then
-				isdead = true
-				if HealerProtection:DBGV("deathmessage", true) then
-					HealerProtection:ToCurrentChat("%s", "LID_healerisdead")
+			else
+				ClearAggro()
+				isdrinkingeating = false
+				if PublicCall(UnitIsDead, "player") == true and not isdead then
+					isdead = true
+					if HealerProtection:DBGV("deathmessage", true) then
+						HealerProtection:ToCurrentChat("%s", "LID_healerisdead")
+					end
 				end
 			end
+		else
+			ClearAggro()
+			isdrinkingeating = false
 		end
 	end
 end

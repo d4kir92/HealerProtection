@@ -482,7 +482,18 @@ function D4:CreateUIWindow(tab)
 
     D4:SetClampedToScreen(win, true)
     ApplyWindowTitle(win, tab)
-    if tab.onClose and win.CloseButton then win.CloseButton:SetScript("OnClick", function() tab.onClose(win) end) end
+    if win.CloseButton then
+        win.CloseButton:SetScript(
+            "OnClick",
+            function()
+                if tab.onClose then
+                    tab.onClose(win)
+                else
+                    win:Hide()
+                end
+            end
+        )
+    end
     UI:ApplyWindow(win)
     win.headerHeight = 0
     win.footerHeight = 0
@@ -499,16 +510,18 @@ function D4:CreateUIWindow(tab)
     win.category = nil
     win.categoryStack = {}
     win.searching = false
+    win.pages = tab.pages == true or tab.navigation == "pages"
+    win.activePage = nil
     win.layoutSuspended = false
     win.getCollapsed = tab.getCollapsed
     win.setCollapsed = tab.setCollapsed
     if tab.resizable ~= false then MakeResizable(win, name, tab) end
     SetupScreenBounds(win, tab)
-    if tab.navigation == true then win:EnableNavigation() end
+    if tab.navigation == true or tab.navigation == "pages" or tab.pages == true then win:EnableNavigation() end
     win:HookScript("OnHide", function() UI:CloseDropdowns() end)
     local escClose = tab.escClose
     if escClose == nil then escClose = tab.onClose == nil end
-    if escClose and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
+    if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
     win:Hide()
 
     return win

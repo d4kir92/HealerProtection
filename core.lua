@@ -115,9 +115,133 @@ function HealerProtection:GetLang()
 	return "enUS"
 end
 
+local function BuildChatText(formatStr, lang, val1text, val1val, val2text, val2val)
+	if val2text then return string.format(formatStr, HealerProtection:TryTrans(val1text, lang, val1val), HealerProtection:TryTrans(val2text, lang, val2val)) end
+	if val1text then return string.format(formatStr, HealerProtection:TryTrans(val1text, lang, val1val)) end
+
+	return ""
+end
+
+function HealerProtection:GetDefaultChatText(formatStr, val1text, val1val, val2text, val2val)
+	local lang = HealerProtection:GetLang()
+	local msg
+	if lang == "enUS" then
+		msg = BuildChatText(formatStr, "enUS", val1text, val1val, val2text, val2val)
+	elseif lang == GetLocale() then
+		msg = BuildChatText(formatStr, GetLocale(), val1text, val1val, val2text, val2val)
+	else
+		msg = BuildChatText(formatStr, "enUS", val1text, val1val, val2text, val2val) .. " [" .. BuildChatText(formatStr, GetLocale(), val1text, val1val, val2text, val2val) .. "]"
+	end
+
+	return msg .. "."
+end
+
+HealerProtection.CUSTOMMESSAGES = {
+	{
+		["id"] = "AGGRO",
+		["label"] = "aggro",
+		["placeholders"] = ""
+	},
+	{
+		["id"] = "OOM",
+		["label"] = "outofmana",
+		["placeholders"] = "{mana}"
+	},
+	{
+		["id"] = "NEAROOM",
+		["label"] = "nearoutofmana",
+		["placeholders"] = "{mana}"
+	},
+	{
+		["id"] = "NEARDEATH",
+		["label"] = "neardeath",
+		["placeholders"] = "{health}"
+	},
+	{
+		["id"] = "DRINKINGEATING",
+		["label"] = "drinkingeating",
+		["placeholders"] = ""
+	},
+	{
+		["id"] = "HEALERDEAD",
+		["label"] = "healerisdead",
+		["placeholders"] = ""
+	},
+	{
+		["id"] = "NOTINSIGHT",
+		["label"] = "notinsight",
+		["placeholders"] = "{target}"
+	},
+}
+
+function HealerProtection:GetCustomMessageDefault(id, manaReadable)
+	if id == "AGGRO" then return HealerProtection:GetDefaultChatText("{rt8} %s", "LID_ihaveaggro") end
+	if id == "OOM" then
+		if manaReadable then return HealerProtection:GetDefaultChatText("(%s) %s", "LID_xmana", "{mana}", "LID_outofmana") end
+
+		return HealerProtection:GetDefaultChatText("%s", "LID_outofmana")
+	end
+
+	if id == "NEAROOM" then
+		if manaReadable then return HealerProtection:GetDefaultChatText("(%s) %s", "LID_xmana", "{mana}", "LID_nearoutofmana") end
+
+		return HealerProtection:GetDefaultChatText("%s", "LID_nearoutofmana")
+	end
+
+	if id == "NEARDEATH" then return HealerProtection:GetDefaultChatText("%s (%s)", "LID_neardeath", nil, "LID_xhealth", "{health}") end
+	if id == "DRINKINGEATING" then return HealerProtection:GetDefaultChatText("%s", "LID_drinkingeating") end
+	if id == "HEALERDEAD" then return HealerProtection:GetDefaultChatText("%s", "LID_healerisdead") end
+	if id == "NOTINSIGHT" then return HealerProtection:GetDefaultChatText("%s", "Target is not in the field of view ({target})") end
+
+	return ""
+end
+
+function HealerProtection:GetCustomMessage(id)
+	local text = HealerProtection:DBGV("MSG_" .. id, "")
+	if type(text) ~= "string" or strtrim(text) == "" then return nil end
+
+	return text
+end
+
+function HealerProtection:ToChatAlert(id, values, formatStr, val1text, val1val, val2text, val2val)
+	local custom = HealerProtection:GetCustomMessage(id)
+	if custom == nil then
+		HealerProtection:ToCurrentChat(formatStr, val1text, val1val, val2text, val2val)
+
+		return
+	end
+
+	values = values or {}
+	local text = custom:gsub(
+		"{(%a+)}",
+		function(name)
+			name = string.lower(name)
+			if name ~= "mana" and name ~= "health" and name ~= "target" then return nil end
+			local value = values[name]
+			if value == nil then return "?" end
+
+			return tostring(value)
+		end
+	)
+
+	HealerProtection:SendChatText(text)
+end
+
 function HealerProtection:ToCurrentChat(formatStr, val1text, val1val, val2text, val2val)
-	local inInstance = HealerProtection:InInstance()
+	HealerProtection:SendChatText(HealerProtection:GetDefaultChatText(formatStr, val1text, val1val, val2text, val2val))
+end
+
+function HealerProtection:GetChatChannel()
 	local _channel = HealerProtection:GetCurrentChannel()
+	if not HealerProtection:InInstance() and not UnitInBattleground("player") and (_channel == "YELL" or _channel == "SAY") then
+		_channel = "PARTY"
+	end
+
+	return _channel
+end
+
+function HealerProtection:SendChatText(msg)
+	local _channel = HealerProtection:GetChatChannel()
 	local prefix = HealerProtection:DBGV("prefix", "[Healer Protection]")
 	local suffix = HealerProtection:DBGV("suffix", "")
 	if prefix ~= "" and prefix ~= " " then
@@ -132,39 +256,8 @@ function HealerProtection:ToCurrentChat(formatStr, val1text, val1val, val2text, 
 		suffix = ""
 	end
 
-	if not inInstance and not UnitInBattleground("player") and (_channel == "YELL" or _channel == "SAY") then
-		_channel = "PARTY"
-	end
-
 	if HealerProtection:CanWriteToChat(_channel) then
-		local msg = ""
-		if HealerProtection:GetLang() == "enUS" then
-			if val2text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, "enUS", val1val), HealerProtection:TryTrans(val2text, "enUS", val2val))
-			elseif val1text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, "enUS", val1val))
-			end
-		elseif HealerProtection:GetLang() == GetLocale() then
-			if val2text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, GetLocale(), val1val), HealerProtection:TryTrans(val2text, GetLocale(), val2val))
-			elseif val1text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, GetLocale(), val1val))
-			end
-		else
-			if val2text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, "enUS", val1val), HealerProtection:TryTrans(val2text, "enUS", val2val))
-			elseif val1text then
-				msg = string.format(formatStr, HealerProtection:TryTrans(val1text, "enUS", val1val))
-			end
-
-			if val2text then
-				msg = msg .. " [" .. string.format(formatStr, HealerProtection:TryTrans(val1text, GetLocale(), val1val), HealerProtection:TryTrans(val2text, GetLocale(), val2val)) .. "]"
-			elseif val1text then
-				msg = msg .. " [" .. string.format(formatStr, HealerProtection:TryTrans(val1text, GetLocale(), val1val)) .. "]"
-			end
-		end
-
-		local mes = prefix .. msg .. "." .. suffix
+		local mes = prefix .. msg .. suffix
 		if mes ~= nil then
 			local openChannel = (_channel == "SAY" or _channel == "YELL") and IsInInstance()
 			if HPDEBUG and not IsInGroup() and not openChannel then
@@ -221,7 +314,7 @@ function HealerProtection:Setup()
 						tex = tex .. " [" .. reason .. " (" .. TName .. ")]"
 					end
 
-					HealerProtection:ToCurrentChat("%s", tex)
+					HealerProtection:ToChatAlert("NOTINSIGHT", {["target"] = TName}, "%s", tex)
 				end
 			end
 
@@ -692,7 +785,7 @@ function HealerProtection:PrintChat()
 						if status > 0 and not aggro and healthOk then
 							if CanAnnounce("AGGRO") then
 								if HealerProtection:DBGV("showaggrochat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("{rt8} %s", "LID_ihaveaggro")
+									HealerProtection:ToChatAlert("AGGRO", nil, "{rt8} %s", "LID_ihaveaggro")
 								end
 
 								if HealerProtection:DBGV("showaggroemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -763,7 +856,7 @@ function HealerProtection:PrintChat()
 							oom = true
 							if CanAnnounce("OOM") then
 								if HealerProtection:DBGV("showoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("%s", "LID_outofmana")
+									HealerProtection:ToChatAlert("OOM", nil, "%s", "LID_outofmana")
 								end
 
 								if HealerProtection:DBGV("showoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -776,7 +869,7 @@ function HealerProtection:PrintChat()
 							nearoom = true
 							if CanAnnounce("NEAROOM") then
 								if HealerProtection:DBGV("shownearoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("%s", "LID_nearoutofmana")
+									HealerProtection:ToChatAlert("NEAROOM", nil, "%s", "LID_nearoutofmana")
 								end
 
 								if HealerProtection:DBGV("shownearoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -792,7 +885,7 @@ function HealerProtection:PrintChat()
 							oom = true
 							if CanAnnounce("OOM") then
 								if HealerProtection:DBGV("showoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("(%s) %s", "LID_xmana", manaperc, "LID_outofmana")
+									HealerProtection:ToChatAlert("OOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_outofmana")
 								end
 
 								if HealerProtection:DBGV("showoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -810,7 +903,7 @@ function HealerProtection:PrintChat()
 							nearoom = true
 							if CanAnnounce("NEAROOM") then
 								if HealerProtection:DBGV("shownearoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("(%s) %s", "LID_xmana", manaperc, "LID_nearoutofmana")
+									HealerProtection:ToChatAlert("NEAROOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_nearoutofmana")
 								end
 
 								if HealerProtection:DBGV("shownearoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -828,7 +921,7 @@ function HealerProtection:PrintChat()
 							neardeath = true
 							if CanAnnounce("NEARDEATH") then
 								if HealerProtection:DBGV("showneardeathchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToCurrentChat("%s (%s)", "LID_neardeath", nil, "LID_xhealth", healthperc)
+									HealerProtection:ToChatAlert("NEARDEATH", {["health"] = healthperc}, "%s (%s)", "LID_neardeath", nil, "LID_xhealth", healthperc)
 								end
 
 								if HealerProtection:DBGV("showneardeathemote", true) and HealerProtection:AllowedTo() and not isChanneling then
@@ -850,7 +943,7 @@ function HealerProtection:PrintChat()
 							isdrinkingeating = true
 							if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("DRINKINGEATING") then
 								if wantChat then
-									HealerProtection:ToCurrentChat("%s", "LID_drinkingeating")
+									HealerProtection:ToChatAlert("DRINKINGEATING", nil, "%s", "LID_drinkingeating")
 								end
 
 								if wantEmote then
@@ -870,7 +963,7 @@ function HealerProtection:PrintChat()
 				if PublicCall(UnitIsDead, "player") == true and not isdead then
 					isdead = true
 					if HealerProtection:DBGV("deathmessage", true) then
-						HealerProtection:ToCurrentChat("%s", "LID_healerisdead")
+						HealerProtection:ToChatAlert("HEALERDEAD", nil, "%s", "LID_healerisdead")
 					end
 				end
 			end

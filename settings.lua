@@ -185,6 +185,53 @@ local function AddEditbox(key, default)
 	})
 end
 
+local customMessageBoxes = {}
+local function RefreshCustomMessagePlaceholders()
+	local manaReadable = HealerProtection:PublicNumber("player", UnitPowerMax) ~= nil
+	for _, box in ipairs(customMessageBoxes) do
+		box.hpPlaceholder:SetText(HealerProtection:GetCustomMessageDefault(box.hpMessageId, manaReadable))
+		box.hpPlaceholder:SetShown(box:GetText() == "")
+	end
+end
+
+local function AddCustomMessage(info)
+	local key = "MSG_" .. info.id
+	local holder = hpset:AddEditbox({
+		["label"] = "LID_" .. info.label,
+		["search"] = "custommessages " .. key .. " " .. info.label,
+		["value"] = HealerProtection:DBGV(key, ""),
+		["maxLetters"] = 200,
+		["added"] = "2026-12-09",
+		["func"] = function(value) HealerProtection:DBSV(key, value) end
+	})
+
+	local box = holder.control
+	box.hpMessageId = info.id
+	box.hpPlaceholder = box:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+	box.hpPlaceholder:SetPoint("LEFT", box, "LEFT", 0, 0)
+	box.hpPlaceholder:SetPoint("RIGHT", box, "RIGHT", -4, 0)
+	box.hpPlaceholder:SetJustifyH("LEFT")
+	box.hpPlaceholder:SetWordWrap(false)
+	box:HookScript("OnTextChanged", function(sel) sel.hpPlaceholder:SetShown(sel:GetText() == "") end)
+	box:HookScript("OnShow", RefreshCustomMessagePlaceholders)
+	box:HookScript(
+		"OnEnter",
+		function(sel)
+			GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
+			GameTooltip:SetText(HealerProtection:Trans("LID_" .. info.label))
+			GameTooltip:AddLine(HealerProtection:Trans("LID_custommessagedefault"), 1, 1, 1, true)
+			if info.placeholders ~= "" then
+				GameTooltip:AddLine(HealerProtection:Trans("LID_custommessageplaceholders") .. ": " .. info.placeholders, 1, 1, 1, true)
+			end
+
+			GameTooltip:Show()
+		end
+	)
+
+	box:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	tinsert(customMessageBoxes, box)
+end
+
 function HealerProtection:InitSetting()
 	HPTABPC = HPTABPC or {}
 	HPTABPC["MMBTNTAB"] = HPTABPC["MMBTNTAB"] or {}
@@ -302,9 +349,18 @@ function HealerProtection:InitSetting()
 					["label"] = "LID_showonlytranslation"
 				},
 			},
-			["func"] = function(value) HealerProtection:DBSV("LANGMODE", value) end
+			["func"] = function(value)
+				HealerProtection:DBSV("LANGMODE", value)
+				RefreshCustomMessagePlaceholders()
+			end
 		}
 	)
+	AddCategory("custommessages", 2)
+	for _, info in ipairs(HealerProtection.CUSTOMMESSAGES) do
+		AddCustomMessage(info)
+	end
+
+	RefreshCustomMessagePlaceholders()
 	AddCategory("alerts")
 	AddCheckbox("deathmessage", true)
 	AddCheckbox("notinsight", false)

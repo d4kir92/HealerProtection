@@ -351,6 +351,16 @@ local function MatchesDrinkFood(text)
 	return false
 end
 
+local drinkFoodSpellIDs = {
+	[23698] = true,
+}
+
+local function IsDrinkFoodSpellID(spellID)
+	if spellID == nil or HealerProtection:IsSecret(spellID) then return false end
+
+	return drinkFoodSpellIDs[spellID] == true
+end
+
 function HealerProtection:IsUnitDrinking(unit)
 	unit = unit or "player"
 	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
@@ -362,13 +372,14 @@ function HealerProtection:IsUnitDrinking(unit)
 		for i = 1, 40 do
 			local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, "HELPFUL")
 			if ok and aura == nil then break end
-			if ok and type(aura) == "table" and not HealerProtection:IsSecret(aura) and MatchesDrinkFood(aura.name) then return true end
+			if ok and type(aura) == "table" and not HealerProtection:IsSecret(aura) and (IsDrinkFoodSpellID(aura.spellId) or MatchesDrinkFood(aura.name)) then return true end
 		end
 	elseif C_TooltipInfo and C_TooltipInfo.GetUnitAura then
 		for i = 1, 40 do
 			local ok, tooltipData = pcall(C_TooltipInfo.GetUnitAura, unit, i, "HELPFUL")
 			if ok and tooltipData == nil then break end
 			if ok and type(tooltipData) == "table" and not HealerProtection:IsSecret(tooltipData) then
+				if IsDrinkFoodSpellID(tooltipData.id) then return true end
 				local lines = tooltipData.lines
 				if type(lines) == "table" and not HealerProtection:IsSecret(lines) then
 					local line = lines[1]
@@ -378,6 +389,11 @@ function HealerProtection:IsUnitDrinking(unit)
 		end
 	else
 		for i = 1, 40 do
+			if type(UnitAura) == "function" then
+				local okAura, _, _, _, _, _, _, _, _, _, auraSpellID = pcall(UnitAura, unit, i, "HELPFUL")
+				if okAura and IsDrinkFoodSpellID(auraSpellID) then return true end
+			end
+
 			scannerTooltip:ClearLines()
 			scannerTooltip:SetUnitAura(unit, i, "HELPFUL")
 			local line = _G["ScannerTooltipTextLeft1"]

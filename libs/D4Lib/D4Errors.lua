@@ -203,12 +203,14 @@ local DEV_PW_HASH = "9d328d6db951cbe4"
 
 local DEV_GUIDS = {
     ["Player-6855-0014A410"] = "Dakir Klaue",
+    ["Player-6855-0BBEADAA"] = "Dakir Durstig",
     ["Player-6944-001833C7"] = "Dakir Flitzhuf",
     ["Player-6938-011B4142"] = "Xira Mondwächter",
 }
 
 local DEV_NAMES = {
     "Dakir Klaue-CAMWOWEURealmPvE",
+    "Dakir Durstig-CAMWOWEURealmPvE",
     "Dakir Flitzhuf-CAMWOWEURealmRP",
     "Xira Mondwächter-CAMWOWEURealmPvP",
 }

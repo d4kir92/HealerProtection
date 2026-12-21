@@ -24,8 +24,38 @@ local function ClearAggro()
 	end
 end
 
+local function IsRestrictionActive(kind)
+	if kind == nil or C_RestrictedActions == nil then return false end
+	if type(C_RestrictedActions.GetAddOnRestrictionState) == "function" then
+		local ok, state = pcall(C_RestrictedActions.GetAddOnRestrictionState, kind)
+		if not ok or HealerProtection:IsSecret(state) then return true end
+		local inactive = Enum and Enum.AddOnRestrictionState and Enum.AddOnRestrictionState.Inactive or 0
+
+		return state ~= inactive
+	end
+
+	if type(C_RestrictedActions.IsAddOnRestrictionActive) == "function" then
+		local ok, active = pcall(C_RestrictedActions.IsAddOnRestrictionActive, kind)
+		if not ok or HealerProtection:IsSecret(active) then return true end
+
+		return active == true
+	end
+
+	return false
+end
+
 function HealerProtection:IsChatLocked()
-	return C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function" and C_ChatInfo.InChatMessagingLockdown() == true
+	if C_ChatInfo ~= nil and type(C_ChatInfo.InChatMessagingLockdown) == "function" then
+		local ok, locked = pcall(C_ChatInfo.InChatMessagingLockdown)
+		if not ok or HealerProtection:IsSecret(locked) or locked == true then return true end
+	end
+
+	if C_RestrictedActions ~= nil and Enum ~= nil and Enum.AddOnRestrictionType ~= nil then
+		local types = Enum.AddOnRestrictionType
+		if IsRestrictionActive(types.Chat) or IsRestrictionActive(types.Encounter) or IsRestrictionActive(types.ChallengeMode) or IsRestrictionActive(types.PvPMatch) then return true end
+	end
+
+	return false
 end
 function HealerProtection:ToggleDebug()
 	HPDEBUG = not HPDEBUG
@@ -556,9 +586,23 @@ function HealerProtection:IsTankingEnemy(token)
 end
 
 function HealerProtection:Emote(token)
-	if type(DoEmote) ~= "function" then return end
-	if HealerProtection:IsSecretClient() and InCombatLockdown() then return end
-	DoEmote(token)
+	if token == nil then return end
+	if HPDEBUG and not IsInGroup() then return end
+	if HealerProtection:IsChatLocked() then return end
+	if HealerProtection:IsSecretClient() then
+		if InCombatLockdown() or PublicCall(UnitAffectingCombat, "player") == true then return end
+		if C_RestrictedActions ~= nil and Enum ~= nil and Enum.AddOnRestrictionType ~= nil then
+			local types = Enum.AddOnRestrictionType
+			if IsRestrictionActive(types.Combat) or IsRestrictionActive(types.Map) then return end
+		end
+
+		local inInst = IsInInstance()
+		if not inInst then return end
+	end
+
+	local performEmote = C_ChatInfo ~= nil and type(C_ChatInfo.PerformEmote) == "function" and C_ChatInfo.PerformEmote or DoEmote
+	if type(performEmote) ~= "function" then return end
+	performEmote(token)
 end
 
 function HealerProtection:GetEnemyTokens()
@@ -939,7 +983,7 @@ function HealerProtection:PrintChat()
 					if active and not isdrinkingeating then
 						local wantChat = HealerProtection:DBGV("showdrinkingeatingchat", true)
 						local wantEmote = HealerProtection:DBGV("showdrinkingeatingemote", true) and not isChanneling
-						if not (wantChat and HealerProtection:IsChatLocked()) then
+						if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
 							isdrinkingeating = true
 							if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("DRINKINGEATING") then
 								if wantChat then

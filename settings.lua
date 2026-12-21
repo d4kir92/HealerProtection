@@ -272,6 +272,7 @@ function HealerProtection:InitSetting()
 	hpset:SetFrameLevel(110)
 	hpset:SuspendLayout()
 	hpset:AddSearch()
+	hpset:AddDiscordFooter("https://discord.gg/GsfjVk8Ugn")
 	AddCategory("general")
 	AddCheckbox(
 		"MMBTN",

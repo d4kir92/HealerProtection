@@ -64,7 +64,10 @@ local function SetupScreenBounds(win, tab)
     win:SetClampRectInsets(0, 0, 0, 0)
     win:HookScript("OnShow", KeepWindowOnScreen)
     win:HookScript("OnSizeChanged", KeepWindowOnScreen)
-    win:HookScript("OnUpdate", function(sel)
+    win:HookScript("OnUpdate", function(sel, elapsed)
+        sel.screenBoundsElapsed = (sel.screenBoundsElapsed or 0) + (elapsed or 0)
+        if sel.screenBoundsElapsed < 0.5 then return end
+        sel.screenBoundsElapsed = 0
         local scale = sel:GetEffectiveScale()
         if scale <= 0 then return end
         local parentScale = UIParent:GetEffectiveScale()
@@ -216,6 +219,49 @@ function UI.WindowMixin:AddFooter(tab)
     self:UpdateBodyLayout()
 
     return self.footer
+end
+
+function UI.WindowMixin:AddDiscordFooter(url)
+    if type(url) ~= "string" or url == "" then url = D4.GetDiscordUrl and D4:GetDiscordUrl() or nil end
+    if type(url) ~= "string" or url == "" then return nil end
+    local footer = self:AddFooter({
+        ["height"] = 24
+    })
+
+    local label = footer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("LEFT", footer, "LEFT", 6, 0)
+    label:SetText("Discord")
+    local boxName = D4:GetName(self, true)
+    boxName = boxName ~= "" and (boxName .. "Discord") or nil
+    local box = CreateFrame("EditBox", boxName, footer, "InputBoxTemplate")
+    box:SetPoint("LEFT", label, "RIGHT", 10, 0)
+    box:SetSize(220, 20)
+    box:SetAutoFocus(false)
+    box:SetText(url)
+    if box.SetCursorPosition then box:SetCursorPosition(0) end
+    box:SetScript("OnTextChanged", function(sel, userInput)
+        if userInput then
+            sel:SetText(url)
+            sel:HighlightText()
+        end
+    end)
+
+    box:SetScript("OnEditFocusGained", function(sel)
+        sel:SetText(url)
+        sel:HighlightText()
+    end)
+
+    box:SetScript("OnEditFocusLost", function(sel)
+        if sel:GetText() ~= url then sel:SetText(url) end
+        sel:HighlightText(0, 0)
+    end)
+
+    box:SetScript("OnEscapePressed", function(sel) sel:ClearFocus() end)
+    box:SetScript("OnEnterPressed", function(sel) sel:ClearFocus() end)
+    footer.DiscordLabel = label
+    footer.Discord = box
+
+    return footer
 end
 
 local function HasModernScroll()
@@ -523,6 +569,7 @@ function D4:CreateUIWindow(tab)
     if escClose == nil then escClose = tab.onClose == nil end
     if escClose and not D4:IsGamepadUI() and UISpecialFrames and not tContains(UISpecialFrames, name) then tinsert(UISpecialFrames, name) end
     win:Hide()
+    if D4.MaybeRegisterBlizzOptions then D4:MaybeRegisterBlizzOptions(win, tab) end
 
     return win
 end

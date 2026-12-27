@@ -176,11 +176,47 @@ function UI:ChoicesFromMap(map, current)
     return choices
 end
 
+local dropdownWatcher = nil
+local dropdownOpenTime = 0
+
 function UI:CloseDropdowns()
     if UI.openList then
         UI.openList:Hide()
         UI.openList = nil
     end
+
+    UI.openListOwner = nil
+    if dropdownWatcher ~= nil then dropdownWatcher:UnregisterAllEvents() end
+end
+
+function UI:OpenDropdown(list, owner)
+    if list == nil then return end
+    UI:CloseDropdowns()
+    if dropdownWatcher == nil then
+        dropdownWatcher = CreateFrame("Frame")
+        dropdownWatcher:SetScript(
+            "OnEvent",
+            function()
+                if UI.openList == nil or not UI.openList:IsShown() then
+                    UI:CloseDropdowns()
+
+                    return
+                end
+
+                local now = GetTime and GetTime() or 0
+                if now <= dropdownOpenTime then return end
+                if UI.openList:IsMouseOver() then return end
+                if UI.openListOwner ~= nil and UI.openListOwner.IsMouseOver and UI.openListOwner:IsMouseOver() then return end
+                UI:CloseDropdowns()
+            end
+        )
+    end
+
+    list:Show()
+    UI.openList = list
+    UI.openListOwner = owner
+    dropdownOpenTime = (GetTime and GetTime() or 0) + 0.05
+    pcall(dropdownWatcher.RegisterEvent, dropdownWatcher, "GLOBAL_MOUSE_DOWN")
 end
 
 function UI:HasAncestor(element, category)
@@ -365,6 +401,7 @@ end
 function UI.WindowMixin:ResumeLayout()
     self.layoutSuspended = false
     self:Layout()
+    if self.LayoutSideTabs then self:LayoutSideTabs() end
 end
 
 function UI.WindowMixin:RefreshLanguage()
@@ -386,6 +423,7 @@ function UI.WindowMixin:RefreshLanguage()
 
     if self.search and self.search.Hint then self.search.Hint:SetText(UI:Text(self.search.hintLabel or "LID_SEARCH")) end
     if self.RefreshNav then self:RefreshNav() end
+    if self.RefreshSideTabs then self:RefreshSideTabs() end
     self:Layout()
 end
 

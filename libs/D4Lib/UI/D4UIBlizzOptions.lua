@@ -1,5 +1,15 @@
 local AddonName, D4 = ...
 local state = nil
+local openers = _G["D4AddonOpeners"]
+if type(openers) ~= "table" then
+    openers = {}
+    _G["D4AddonOpeners"] = openers
+end
+
+local function StoreOpener(openFunc)
+    if type(AddonName) ~= "string" or AddonName == "" or type(openFunc) ~= "function" then return end
+    openers[string.lower(AddonName)] = openFunc
+end
 
 local function IsAutoSettingsWindow(tab)
     if type(tab) ~= "table" then return false end
@@ -16,24 +26,18 @@ end
 local function CloseBlizzOptions()
     if InCombatLockdown and InCombatLockdown() then return end
     if SettingsPanel and SettingsPanel:IsShown() then
-        if HideUIPanel then
-            HideUIPanel(SettingsPanel)
-        else
-            SettingsPanel:Hide()
-        end
+        if D4.IsGamepadUI and D4:IsGamepadUI() then return end
+        if D4.GetWoWBuild and D4:GetWoWBuild() ~= "RETAIL" then return end
+        if SettingsPanel.IsForbidden and SettingsPanel:IsForbidden() then return end
+        if SettingsPanel.HasUnappliedSettings and SettingsPanel:HasUnappliedSettings() then return end
+        SettingsPanel:Hide()
     elseif InterfaceOptionsFrame and InterfaceOptionsFrame:IsShown() then
-        if HideUIPanel then
-            HideUIPanel(InterfaceOptionsFrame)
-        else
+        if not (InterfaceOptionsFrame.IsForbidden and InterfaceOptionsFrame:IsForbidden()) then
             InterfaceOptionsFrame:Hide()
         end
 
-        if GameMenuFrame and GameMenuFrame:IsShown() then
-            if HideUIPanel then
-                HideUIPanel(GameMenuFrame)
-            else
-                GameMenuFrame:Hide()
-            end
+        if GameMenuFrame and GameMenuFrame:IsShown() and not (GameMenuFrame.IsForbidden and GameMenuFrame:IsForbidden()) then
+            GameMenuFrame:Hide()
         end
     end
 end
@@ -152,12 +156,14 @@ function D4:RegisterBlizzOptions(openFunc, opts)
         if isAuto then return state.category end
         state.openFunc = openFunc
         state.explicit = true
+        StoreOpener(openFunc)
         if type(opts.name) == "string" and opts.name ~= "" then state.displayName = opts.name end
         RefreshPanel(state)
 
         return state.category
     end
 
+    StoreOpener(openFunc)
     local displayName = type(opts.name) == "string" and opts.name ~= "" and opts.name or AddonName
     if type(displayName) ~= "string" or displayName == "" then return nil end
     local entry = {

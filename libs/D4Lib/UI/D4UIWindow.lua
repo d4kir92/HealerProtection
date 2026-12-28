@@ -213,9 +213,11 @@ function UI.WindowMixin:UpdateBodyLayout()
         return
     end
 
+    local p = UI:GetPalette(self)
+    local isNative = p.native == true
     local topExtra = 0
     local bottomExtra = 0
-    local headerTop = TOP_INSET - HEADER_LIFT - HEADER_GROW / 2
+    local headerTop = isNative and (TOP_INSET - HEADER_LIFT - HEADER_GROW / 2) or TOP_INSET
     if self.headerHeight > 0 then topExtra = headerTop + self.headerHeight + HEADER_GROW + UI.SPACING - TOP_INSET end
     if self.footerHeight > 0 then bottomExtra = self.footerHeight + UI.SPACING - FOOTER_TRIM end
     local deferred = false

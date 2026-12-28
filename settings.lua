@@ -1,112 +1,17 @@
--- By D4KiR
 local AddonName, HealerProtection = ...
 local hpset = nil
-local DEFAULT_WIDTH = 640
-local DEFAULT_HEIGHT = 520
-local LANGUAGES = {{"English", "enUS"}, {"Deutsch", "deDE"}, {"Español (España)", "esES"}, {"Español (México)", "esMX"}, {"Français", "frFR"}, {"Italiano", "itIT"}, {"한국어", "koKR"}, {"Português (Brasil)", "ptBR"}, {"Русский", "ruRU"}, {"简体中文", "zhCN"}, {"繁體中文", "zhTW"}}
-local languageNames = {}
-for _, info in ipairs(LANGUAGES) do
-	languageNames[info[2]] = info[1]
-end
-
-function HealerProtection:GetLanguage()
-	local lang = type(HPTAB) == "table" and HPTAB["LANGUAGE"] or nil
-	if lang ~= nil and languageNames[lang] ~= nil then return lang end
-	if languageNames[GetLocale()] ~= nil then return GetLocale() end
-
-	return "enUS"
-end
-
-HealerProtection.LibTrans = HealerProtection.Trans
-function HealerProtection:Trans(key, lang, ...)
-	return HealerProtection.LibTrans(self, key, lang or HealerProtection:GetLanguage(), ...)
-end
-
-function HealerProtection:SetLanguage(lang)
-	if languageNames[lang] == nil or lang == HealerProtection:GetLanguage() then return end
-	HPTAB = HPTAB or {}
-	if lang == GetLocale() then
-		HPTAB["LANGUAGE"] = nil
-	else
-		HPTAB["LANGUAGE"] = lang
-	end
-
-	if hpset ~= nil then
-		hpset:RefreshLanguage()
-		if hpset.hpRefreshLanguageButton then hpset.hpRefreshLanguageButton() end
-	end
-end
-
-local function LanguageMenu(_, root)
-	root:CreateTitle(HealerProtection:Trans("LID_language"))
-	for _, info in ipairs(LANGUAGES) do
-		local lang = info[2]
-		root:CreateRadio(string.format("%s (%s)", info[1], lang), function() return HealerProtection:GetLanguage() == lang end, function() HealerProtection:SetLanguage(lang) end)
-	end
-end
-
-function HealerProtection:AddLanguageButton(win)
-	local parent = win.titleBar or win
-	local button
-	if HealerProtection:GetWoWBuild() == "RETAIL" and HealerProtection:CheckTemplates("WowStyle1DropdownTemplate") then
-		button = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
-		button:SetScale(0.8)
-		button:SetSize(162.5, 25)
-		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 10, -1.25)
-		button:SetSelectionText(function() return languageNames[HealerProtection:GetLanguage()] end)
-		button:SetTooltip(function(tooltip) tooltip:SetText(HealerProtection:Trans("LID_language")) end)
-		button:SetupMenu(LanguageMenu)
-	else
-		button = HealerProtection:CreateButton(nil, parent)
-		button:SetSize(130, 20)
-		button:SetPoint("TOPLEFT", parent, "TOPLEFT", 7, -2)
-		button.Arrow = button:CreateTexture(nil, "OVERLAY")
-		button.Arrow:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
-		button.Arrow:SetSize(16, 16)
-		button.Arrow:SetPoint("RIGHT", button, "RIGHT", -2, 0)
-		button:SetScript(
-			"OnClick",
-			function(sel)
-				if MenuUtil and MenuUtil.CreateContextMenu then
-					MenuUtil.CreateContextMenu(sel, LanguageMenu)
-				else
-					local current = 1
-					for index, info in ipairs(LANGUAGES) do
-						if info[2] == HealerProtection:GetLanguage() then
-							current = index
-						end
-					end
-
-					HealerProtection:SetLanguage(LANGUAGES[current % #LANGUAGES + 1][2])
-				end
-			end
-		)
-
-		button:SetScript(
-			"OnEnter",
-			function(sel)
-				GameTooltip:SetOwner(sel, "ANCHOR_RIGHT")
-				GameTooltip:SetText(HealerProtection:Trans("LID_language"))
-				GameTooltip:Show()
-			end
-		)
-
-		button:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	end
-
-	local function RefreshButton()
-		button:SetText(languageNames[HealerProtection:GetLanguage()])
-	end
-
-	RefreshButton()
-	win.Language = button
-
-	return RefreshButton
-end
+local DEFAULT_WIDTH = 700
+local DEFAULT_HEIGHT = 540
+local MIN_WIDTH = 580
+local MIN_HEIGHT = 300
 
 function HealerProtection:ToggleSettings()
 	if hpset == nil then return end
 	hpset:Toggle()
+end
+
+local function GetSettingsTitle()
+	return string.format("|T%s:16:16:0:0|t HealerProtection by |cff55d2ffD4KiR |T132115:16:16:0:0|t v%s", HealerProtection:GetAddonIcon(), HealerProtection:GetVersion())
 end
 
 local function GetCollapsed(key)
@@ -127,12 +32,14 @@ local function SetCollapsed(key, collapsed)
 	end
 end
 
-local function AddCategory(key, level)
+local function AddCategory(key, level, labelKey, navIcon, navSection)
 	hpset:AddCategory({
-		["label"] = "LID_" .. key,
+		["label"] = labelKey or ("LID_" .. key),
 		["key"] = key,
 		["search"] = key,
-		["level"] = level
+		["level"] = level or 1,
+		["navIcon"] = navIcon,
+		["navSection"] = navSection
 	})
 end
 
@@ -148,19 +55,20 @@ local function AddCheckbox(key, default, func)
 	local label = LABELS[key] or key
 	local search = key
 	if label ~= key then search = key .. " " .. label end
-	hpset:AddCheckbox({
+	return hpset:AddCheckbox({
 		["label"] = "LID_" .. label,
 		["search"] = search,
 		["value"] = HealerProtection:DBGV(key, default),
 		["func"] = function(value)
 			HealerProtection:DBSV(key, value)
 			if func then func() end
+			hpset:UpdateDependencies()
 		end
 	})
 end
 
 local function AddSlider(key, default, min, max, step, decimals, func)
-	hpset:AddSlider({
+	return hpset:AddSlider({
 		["label"] = "LID_" .. key,
 		["search"] = key,
 		["value"] = HealerProtection:DBGV(key, default),
@@ -176,13 +84,19 @@ local function AddSlider(key, default, min, max, step, decimals, func)
 end
 
 local function AddEditbox(key, default)
-	hpset:AddEditbox({
+	return hpset:AddEditbox({
 		["label"] = "LID_" .. key,
 		["search"] = key,
 		["value"] = HealerProtection:DBGV(key, default),
 		["maxLetters"] = 20,
 		["func"] = function(value) HealerProtection:DBSV(key, value) end
 	})
+end
+
+local function AddAlertChild(control, reqControl, key)
+	hpset:AddRequirement(control, reqControl)
+	hpset:AddDependency(control, function() return HealerProtection:DBGV(key, true) == true end, 1)
+	return control
 end
 
 local customMessageBoxes = {}
@@ -229,14 +143,43 @@ local function AddCustomMessage(info)
 	)
 
 	box:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	function holder:ApplyTheme(p)
+		if self.Label then self.Label:SetTextColor(unpack(p.labelText or p.text)) end
+		if box.hpPlaceholder then box.hpPlaceholder:SetTextColor(unpack(p.muted)) end
+	end
+
 	tinsert(customMessageBoxes, box)
 end
 
 function HealerProtection:InitSetting()
+	HPTAB = HPTAB or {}
+	HPTAB["WHATSNEW"] = HPTAB["WHATSNEW"] or {}
 	HPTABPC = HPTABPC or {}
 	HPTABPC["MMBTNTAB"] = HPTABPC["MMBTNTAB"] or {}
 	if HPTABPC["MMBTN"] == nil then
 		HPTABPC["MMBTN"] = HealerProtection:GetWoWBuild() ~= "RETAIL"
+	end
+
+	HealerProtection:InitLanguage({
+		["getDB"] = function() return HPTAB end,
+		["key"] = "LANGUAGE",
+		["onChange"] = function() RefreshCustomMessagePlaceholders() end
+	})
+
+	HealerProtection:InitAddonDesign({
+		["getDB"] = function() return HPTAB end,
+		["key"] = "DESIGN",
+		["default"] = "modern"
+	})
+
+	if HealerProtection.CreateUIWhatsNew then
+		HealerProtection.WhatsNew = HealerProtection:CreateUIWhatsNew({
+			["name"] = "HealerProtectionWhatsNew",
+			["title"] = GetSettingsTitle(),
+			["db"] = HPTAB["WHATSNEW"],
+			["since"] = "2026-12-28",
+			["getSettings"] = function() return hpset end
+		})
 	end
 
 	local function OnSlash(args)
@@ -249,50 +192,74 @@ function HealerProtection:InitSetting()
 
 	HealerProtection:AddSlash("hp", OnSlash)
 	HealerProtection:AddSlash("healerprotection", OnSlash)
+	customMessageBoxes = {}
 	hpset = HealerProtection:CreateUIWindow(
 		{
 			["name"] = "HealerProtectionSettings",
 			["pTab"] = {"CENTER"},
-			["width"] = HealerProtection:DBGV("WINDOWWIDTH", DEFAULT_WIDTH),
-			["height"] = HealerProtection:DBGV("WINDOWHEIGHT", DEFAULT_HEIGHT),
-			["minWidth"] = 460,
-			["minHeight"] = 240,
-			["navigation"] = true,
+			["width"] = math.max(MIN_WIDTH, HealerProtection:DBGV("WINDOWWIDTH", DEFAULT_WIDTH)),
+			["height"] = math.max(MIN_HEIGHT, HealerProtection:DBGV("WINDOWHEIGHT", DEFAULT_HEIGHT)),
+			["minWidth"] = MIN_WIDTH,
+			["minHeight"] = MIN_HEIGHT,
+			["navigation"] = "pages",
+			["navWidth"] = 192,
+			["design"] = HealerProtection:GetDesign(),
 			["onResize"] = function(width, height)
 				HealerProtection:DBSV("WINDOWWIDTH", width)
 				HealerProtection:DBSV("WINDOWHEIGHT", height)
 			end,
 			["getCollapsed"] = function(key) return GetCollapsed(key) end,
 			["setCollapsed"] = function(key, collapsed) SetCollapsed(key, collapsed) end,
-			["title"] = string.format("|T%s:16:16:0:0|t HealerProtection by |cff55d2ffD4KiR |T132115:16:16:0:0|t v%s", HealerProtection:GetAddonIcon(), HealerProtection:GetVersion())
+			["title"] = GetSettingsTitle()
 		}
 	)
 
-	hpset.hpRefreshLanguageButton = HealerProtection:AddLanguageButton(hpset)
 	hpset:SetFrameLevel(110)
 	hpset:SuspendLayout()
 	hpset:AddSearch()
 	hpset:AddDiscordFooter("https://discord.gg/GsfjVk8Ugn")
-	AddCategory("general")
-	AddCheckbox(
-		"MMBTN",
-		HealerProtection:GetWoWBuild() ~= "RETAIL",
-		function()
-			if HPTABPC["MMBTN"] then
-				HealerProtection:ShowMMBtn("HealerProtection")
-			else
-				HealerProtection:HideMMBtn("HealerProtection")
-			end
-		end
-	)
 
-	AddCheckbox("printnothing", false)
-	AddCategory("visibility")
-	AddCheckbox("showasnothealer", false)
-	AddCheckbox("showinraids", true)
-	AddCheckbox("showinbgs", false)
-	AddCheckbox("showoutsideofinstance", false)
-	AddCategory("output")
+	AddCategory("alerts", 1, "LID_alerts", "Interface\\Icons\\Spell_Holy_PowerWordShield", "LID_NAV_ALERTS")
+	AddCheckbox("deathmessage", true)
+	AddCheckbox("notinsight", false)
+	AddSlider("REPEATCOOLDOWN", 20, 0, 120, 1, 0)
+	AddCategory("aggro", 2)
+	local aggroCb = AddCheckbox("AGGRO", true)
+	AddAlertChild(AddCheckbox("showaggrochat", true), aggroCb, "AGGRO")
+	AddAlertChild(AddCheckbox("showaggroemote", true), aggroCb, "AGGRO")
+	if not HealerProtection:IsSecretClient() then
+		AddAlertChild(AddSlider("AGGROPercentage", 50, 20, 100, 1, 0), aggroCb, "AGGRO")
+	end
+
+	AddCategory("outofmana", 2)
+	local oomCb = AddCheckbox("OOM", true)
+	AddAlertChild(AddCheckbox("showoomchat", true), oomCb, "OOM")
+	AddAlertChild(AddCheckbox("showoomemote", true), oomCb, "OOM")
+	local manaReadable = HealerProtection:PublicNumber("player", UnitPowerMax) ~= nil
+	if manaReadable then
+		AddAlertChild(AddSlider("OOMPercentage", 10, 1, 30, 1, 0), oomCb, "OOM")
+	end
+
+	AddAlertChild(AddCheckbox("IGNOREMAXMANADRAIN", true), oomCb, "OOM")
+	AddCategory("nearoutofmana", 2)
+	local nearOomCb = AddCheckbox("NEAROOM", true)
+	AddAlertChild(AddCheckbox("shownearoomchat", true), nearOomCb, "NEAROOM")
+	AddAlertChild(AddCheckbox("shownearoomemote", true), nearOomCb, "NEAROOM")
+	if manaReadable then
+		AddAlertChild(AddSlider("NEAROOMPercentage", 50, 10, 50, 1, 0), nearOomCb, "NEAROOM")
+	end
+
+	AddCategory("neardeath", 2)
+	local nearDeathCb = AddCheckbox("NEARDEATH", true)
+	AddAlertChild(AddCheckbox("showneardeathchat", true), nearDeathCb, "NEARDEATH")
+	AddAlertChild(AddCheckbox("showneardeathemote", true), nearDeathCb, "NEARDEATH")
+	AddAlertChild(AddSlider("NEARDEATHPercentage", 50, 5, 40, 1, 0), nearDeathCb, "NEARDEATH")
+	AddCategory("drinkingeating", 2)
+	local drinkCb = AddCheckbox("DRINKINGEATING", true)
+	AddAlertChild(AddCheckbox("showdrinkingeatingchat", true), drinkCb, "DRINKINGEATING")
+	AddAlertChild(AddCheckbox("showdrinkingeatingemote", true), drinkCb, "DRINKINGEATING")
+
+	AddCategory("output", 1, "LID_output", "Interface\\Icons\\INV_Misc_Note_01", "LID_NAV_CHAT")
 	hpset:AddDropdown(
 		{
 			["label"] = "LID_channelchat",
@@ -356,51 +323,55 @@ function HealerProtection:InitSetting()
 			end
 		}
 	)
-	AddCategory("custommessages", 2)
+
+	AddCategory("custommessages", 1, "LID_custommessages", "Interface\\Icons\\INV_Scroll_03", "LID_NAV_CHAT")
 	for _, info in ipairs(HealerProtection.CUSTOMMESSAGES) do
 		AddCustomMessage(info)
 	end
 
 	RefreshCustomMessagePlaceholders()
-	AddCategory("alerts")
-	AddCheckbox("deathmessage", true)
-	AddCheckbox("notinsight", false)
-	AddSlider("REPEATCOOLDOWN", 20, 0, 120, 1, 0)
-	AddCategory("aggro", 2)
-	AddCheckbox("AGGRO", true)
-	AddCheckbox("showaggrochat", true)
-	AddCheckbox("showaggroemote", true)
-	if not HealerProtection:IsSecretClient() then
-		AddSlider("AGGROPercentage", 50, 20, 100, 1, 0)
-	end
 
-	AddCategory("outofmana", 2)
-	AddCheckbox("OOM", true)
-	AddCheckbox("showoomchat", true)
-	AddCheckbox("showoomemote", true)
-	local manaReadable = HealerProtection:PublicNumber("player", UnitPowerMax) ~= nil
-	if manaReadable then
-		AddSlider("OOMPercentage", 10, 1, 30, 1, 0)
-	end
+	AddCategory("visibility", 1, "LID_visibility", "Interface\\Icons\\Spell_Holy_SenseUndead", "LID_NAV_BEHAVIOR")
+	AddCheckbox("showasnothealer", false)
+	AddCheckbox("showinraids", true)
+	AddCheckbox("showinbgs", false)
+	AddCheckbox("showoutsideofinstance", false)
 
-	AddCheckbox("IGNOREMAXMANADRAIN", true)
-	AddCategory("nearoutofmana", 2)
-	AddCheckbox("NEAROOM", true)
-	AddCheckbox("shownearoomchat", true)
-	AddCheckbox("shownearoomemote", true)
-	if manaReadable then
-		AddSlider("NEAROOMPercentage", 50, 10, 50, 1, 0)
-	end
-	AddCategory("neardeath", 2)
-	AddCheckbox("NEARDEATH", true)
-	AddCheckbox("showneardeathchat", true)
-	AddCheckbox("showneardeathemote", true)
-	AddSlider("NEARDEATHPercentage", 50, 5, 40, 1, 0)
-	AddCategory("drinkingeating", 2)
-	AddCheckbox("DRINKINGEATING", true)
-	AddCheckbox("showdrinkingeatingchat", true)
-	AddCheckbox("showdrinkingeatingemote", true)
+	AddCategory("GENERAL", 1, "LID_GENERAL", "Interface\\Icons\\Trade_Engineering", "LID_NAV_ADDON")
+	hpset:AddAddonGeneralSettings({
+		["getDB"] = function() return HPTAB end,
+		["mmBtnName"] = "HealerProtection",
+		["mmBtnKey"] = "MMBTN",
+		["mmBtnDefault"] = HealerProtection:GetWoWBuild() ~= "RETAIL",
+		["getMMBtn"] = function() return HPTABPC["MMBTN"] ~= false end,
+		["setMMBtn"] = function(value)
+			HPTABPC["MMBTN"] = value
+			if value then
+				HealerProtection:ShowMMBtn("HealerProtection")
+			else
+				HealerProtection:HideMMBtn("HealerProtection")
+			end
+		end,
+		["getComp"] = function() return HPTABPC["ADDONCOMPARTMENT"] ~= false end,
+		["setComp"] = function(value)
+			HPTABPC["ADDONCOMPARTMENT"] = value
+			HealerProtection:SetAddonCompartmentEnabled("HealerProtection", value)
+		end,
+		["designAdded"] = "2026-12-28",
+		["compAdded"] = "2026-12-28",
+		["whatsNew"] = HealerProtection.WhatsNew,
+		["whatsNewAdded"] = "2026-12-28"
+	})
+
+	AddCheckbox("printnothing", false)
+	hpset:UpdateDependencies()
 	hpset:ResumeLayout()
+
+	if HealerProtection.WhatsNew then
+		C_Timer.After(2, function()
+			if HealerProtection.WhatsNew and not InCombatLockdown() then HealerProtection.WhatsNew:ShowIfNew() end
+		end)
+	end
 end
 
 local HPloaded = false
@@ -420,10 +391,11 @@ end
 local fra = CreateFrame("FRAME")
 fra:RegisterEvent("PLAYER_LOGIN")
 fra:RegisterEvent("ADDON_LOADED")
-function fra:OnEvent(event, addonName, ...)
+function fra:OnEvent(event, addonName)
 	if event == "ADDON_LOADED" then
 		if addonName == AddonName then
 			fra:UnregisterEvent("ADDON_LOADED")
+			HPTAB = HPTAB or {}
 			HPTABPC = HPTABPC or {}
 			HPTABPC["MMBTNTAB"] = HPTABPC["MMBTNTAB"] or {}
 			if HPTABPC["MMBTN"] == nil then
@@ -436,7 +408,8 @@ function fra:OnEvent(event, addonName, ...)
 					["name"] = "HealerProtection",
 					["icon"] = HealerProtection:GetAddonIcon(),
 					["dbtab"] = HPTABPC,
-					["vTT"] = {{string.format("|T%s:16:16:0:0|t HealerProtection", HealerProtection:GetAddonIcon()),"v" .. HealerProtection:GetVersion()}, {HealerProtection:Trans("LID_LEFTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_RIGHTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_SHIFTRIGHTCLICK"), HealerProtection:Trans("LID_HIDEMINIMAPBUTTON")}},
+					["addoncompEnabled"] = HPTABPC["ADDONCOMPARTMENT"] ~= false,
+					["vTT"] = {{string.format("|T%s:16:16:0:0|t HealerProtection", HealerProtection:GetAddonIcon()), "v" .. HealerProtection:GetVersion()}, {HealerProtection:Trans("LID_LEFTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_RIGHTCLICK"), HealerProtection:Trans("LID_OPENSETTINGS")}, {HealerProtection:Trans("LID_SHIFTRIGHTCLICK"), HealerProtection:Trans("LID_HIDEMINIMAPBUTTON")}},
 					["funcL"] = function()
 						HealerProtection:ToggleSettings()
 					end,
@@ -450,6 +423,8 @@ function fra:OnEvent(event, addonName, ...)
 						else
 							HealerProtection:HideMMBtn("HealerProtection")
 						end
+
+						if hpset and hpset.SyncMMBtn then hpset:SyncMMBtn("HealerProtection", HPTABPC["MMBTN"]) end
 					end,
 					["dbkey"] = "MMBTN"
 				}
@@ -457,6 +432,7 @@ function fra:OnEvent(event, addonName, ...)
 		end
 	elseif event == "PLAYER_LOGIN" then
 		HPloaded = true
+		HPTAB = HPTAB or {}
 		HPTABPC = HPTABPC or {}
 		C_Timer.After(
 			0,

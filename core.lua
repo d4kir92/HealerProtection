@@ -5,6 +5,7 @@ local warning_aggro = nil
 local nearoom = false
 local oom = false
 local aggro = false
+local aggroAnnounced = false
 local isdead = false
 local neardeath = false
 local isNotHealerWarning = false
@@ -19,6 +20,7 @@ local maxManaPeak = 0
 local lastAnnounce = {}
 local function ClearAggro()
 	aggro = false
+	aggroAnnounced = false
 	if warning_aggro then
 		warning_aggro:Hide()
 	end
@@ -795,9 +797,11 @@ function HealerProtection:IsSpellOutOfMana(spellID)
 	local isUsable = C_Spell and C_Spell.IsSpellUsable or IsUsableSpell
 	if type(isUsable) ~= "function" then return nil end
 	local ok, usable, noMana = pcall(isUsable, spellID)
-	if not ok or HealerProtection:IsSecret(usable) or HealerProtection:IsSecret(noMana) then return nil end
-	if noMana == true then return true end
-	if usable == true then return false end
+	if not ok then return nil end
+	local usableSecret = HealerProtection:IsSecret(usable)
+	local noManaSecret = HealerProtection:IsSecret(noMana)
+	if not noManaSecret and noMana == true then return true end
+	if not usableSecret and not noManaSecret and usable == true then return false end
 
 	return nil
 end
@@ -826,23 +830,31 @@ function HealerProtection:PrintChat()
 					local hpperc = HealerProtection:GetPublicHealthPercent()
 					local healthOk = HealerProtection:IsSecretClient() or hpperc == nil or hpperc < HealerProtection:DBGV("AGGROPercentage", 50)
 					if status ~= nil then
-						if status > 0 and not aggro and healthOk then
-							if CanAnnounce("AGGRO") then
-								if HealerProtection:DBGV("showaggrochat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("AGGRO", nil, "{rt8} %s", "LID_ihaveaggro")
-								end
+						if status > 0 and healthOk then
+							aggro = true
+							if not aggroAnnounced then
+								local wantChat = HealerProtection:DBGV("showaggrochat", true)
+								local wantEmote = HealerProtection:DBGV("showaggroemote", true) and not isChanneling
+								if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+									aggroAnnounced = true
+									if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("AGGRO") then
+										if wantChat then
+											HealerProtection:ToChatAlert("AGGRO", nil, "{rt8} %s", "LID_ihaveaggro")
+										end
 
-								if HealerProtection:DBGV("showaggroemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("helpme")
+										if wantEmote then
+											HealerProtection:Emote("helpme")
+										end
+									end
 								end
 							end
-
-							aggro = true
 						elseif status == 0 and aggro then
 							aggro = false
+							aggroAnnounced = false
 						end
 					else
 						aggro = false
+						aggroAnnounced = false
 					end
 
 					if warning_aggro then
@@ -897,27 +909,35 @@ function HealerProtection:PrintChat()
 						end
 
 						if HealerProtection:DBGV("OOM", true) and not oom and oomNow then
-							oom = true
-							if CanAnnounce("OOM") then
-								if HealerProtection:DBGV("showoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("OOM", nil, "%s", "LID_outofmana")
-								end
+							local wantChat = HealerProtection:DBGV("showoomchat", true)
+							local wantEmote = HealerProtection:DBGV("showoomemote", true) and not isChanneling
+							if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+								oom = true
+								if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("OOM") then
+									if wantChat then
+										HealerProtection:ToChatAlert("OOM", nil, "%s", "LID_outofmana")
+									end
 
-								if HealerProtection:DBGV("showoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("oom")
+									if wantEmote then
+										HealerProtection:Emote("oom")
+									end
 								end
 							end
 						end
 
 						if HealerProtection:DBGV("NEAROOM", true) and not oom and not nearoom and HealerProtection:IsSpellOutOfMana(nearSpell) then
-							nearoom = true
-							if CanAnnounce("NEAROOM") then
-								if HealerProtection:DBGV("shownearoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("NEAROOM", nil, "%s", "LID_nearoutofmana")
-								end
+							local wantChat = HealerProtection:DBGV("shownearoomchat", true)
+							local wantEmote = HealerProtection:DBGV("shownearoomemote", true) and not isChanneling
+							if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+								nearoom = true
+								if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("NEAROOM") then
+									if wantChat then
+										HealerProtection:ToChatAlert("NEAROOM", nil, "%s", "LID_nearoutofmana")
+									end
 
-								if HealerProtection:DBGV("shownearoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("incoming")
+									if wantEmote then
+										HealerProtection:Emote("incoming")
+									end
 								end
 							end
 						end
@@ -926,14 +946,18 @@ function HealerProtection:PrintChat()
 					-- OOM
 					if manaperc ~= nil and HealerProtection:DBGV("OOM", true) and not manadrained then
 						if manaperc <= HealerProtection:DBGV("OOMPercentage", 10) and not oom then
-							oom = true
-							if CanAnnounce("OOM") then
-								if HealerProtection:DBGV("showoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("OOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_outofmana")
-								end
+							local wantChat = HealerProtection:DBGV("showoomchat", true)
+							local wantEmote = HealerProtection:DBGV("showoomemote", true) and not isChanneling
+							if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+								oom = true
+								if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("OOM") then
+									if wantChat then
+										HealerProtection:ToChatAlert("OOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_outofmana")
+									end
 
-								if HealerProtection:DBGV("showoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("oom")
+									if wantEmote then
+										HealerProtection:Emote("oom")
+									end
 								end
 							end
 						elseif manaperc > HealerProtection:DBGV("OOMPercentage", 10) + 20 and oom then
@@ -944,14 +968,18 @@ function HealerProtection:PrintChat()
 					-- Near OOM
 					if manaperc ~= nil and HealerProtection:DBGV("NEAROOM", true) and not oom and not manadrained then
 						if manaperc <= HealerProtection:DBGV("NEAROOMPercentage", 30) and not nearoom then
-							nearoom = true
-							if CanAnnounce("NEAROOM") then
-								if HealerProtection:DBGV("shownearoomchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("NEAROOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_nearoutofmana")
-								end
+							local wantChat = HealerProtection:DBGV("shownearoomchat", true)
+							local wantEmote = HealerProtection:DBGV("shownearoomemote", true) and not isChanneling
+							if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+								nearoom = true
+								if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("NEAROOM") then
+									if wantChat then
+										HealerProtection:ToChatAlert("NEAROOM", {["mana"] = manaperc}, "(%s) %s", "LID_xmana", manaperc, "LID_nearoutofmana")
+									end
 
-								if HealerProtection:DBGV("shownearoomemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("incoming")
+									if wantEmote then
+										HealerProtection:Emote("incoming")
+									end
 								end
 							end
 						elseif manaperc > HealerProtection:DBGV("NEAROOMPercentage", 30) + 20 and nearoom then
@@ -962,14 +990,18 @@ function HealerProtection:PrintChat()
 					-- Near Death
 					if healthperc ~= nil and HealerProtection:DBGV("NEARDEATH", true) then
 						if healthperc <= HealerProtection:DBGV("NEARDEATHPercentage", 30) and not neardeath then
-							neardeath = true
-							if CanAnnounce("NEARDEATH") then
-								if HealerProtection:DBGV("showneardeathchat", true) and HealerProtection:AllowedTo() then
-									HealerProtection:ToChatAlert("NEARDEATH", {["health"] = healthperc}, "%s (%s)", "LID_neardeath", nil, "LID_xhealth", healthperc)
-								end
+							local wantChat = HealerProtection:DBGV("showneardeathchat", true)
+							local wantEmote = HealerProtection:DBGV("showneardeathemote", true) and not isChanneling
+							if not ((wantChat or wantEmote) and HealerProtection:IsChatLocked()) then
+								neardeath = true
+								if (wantChat or wantEmote) and HealerProtection:AllowedTo() and CanAnnounce("NEARDEATH") then
+									if wantChat then
+										HealerProtection:ToChatAlert("NEARDEATH", {["health"] = healthperc}, "%s (%s)", "LID_neardeath", nil, "LID_xhealth", healthperc)
+									end
 
-								if HealerProtection:DBGV("showneardeathemote", true) and HealerProtection:AllowedTo() and not isChanneling then
-									HealerProtection:Emote("flee")
+									if wantEmote then
+										HealerProtection:Emote("flee")
+									end
 								end
 							end
 						elseif healthperc > HealerProtection:DBGV("NEARDEATHPercentage", 30) + 20 and neardeath then
@@ -1005,9 +1037,12 @@ function HealerProtection:PrintChat()
 				ClearAggro()
 				isdrinkingeating = false
 				if PublicCall(UnitIsDead, "player") == true and not isdead then
-					isdead = true
-					if HealerProtection:DBGV("deathmessage", true) then
-						HealerProtection:ToChatAlert("HEALERDEAD", nil, "%s", "LID_healerisdead")
+					local wantChat = HealerProtection:DBGV("deathmessage", true)
+					if not (wantChat and HealerProtection:IsChatLocked()) then
+						isdead = true
+						if wantChat then
+							HealerProtection:ToChatAlert("HEALERDEAD", nil, "%s", "LID_healerisdead")
+						end
 					end
 				end
 			end
